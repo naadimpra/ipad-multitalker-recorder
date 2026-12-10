@@ -633,12 +633,12 @@ setInterval(() => {
 
   let status = armed ? "Ready" : "Not armed", scls = armed ? "ok" : "";
   if (recording) {
-    status = `● REC ${fmt((performance.now() - rec.startedPerf) / 1000)}`; scls = "rec";
+    status = `Recording ${fmt((performance.now() - rec.startedPerf) / 1000)}`; scls = "rec";
     if (rec.ai) status += rec.aiActive ? " · AI speaking" : " · AI listening";
   }
   else if (rec && !rec.finishedSent) status = `Uploading… ${backlogS.toFixed(0)} s left`;
-  else if (rec) { status = "Saved ✓"; scls = "ok"; }
-  if (problem) { status = `⚠ ${problem}`; scls = "bad"; }
+  else if (rec) { status = "Saved"; scls = "ok"; }
+  if (problem) { status = problem; scls = "bad"; }
   $("status").textContent = status;
   $("status").className = scls;
   // participant header: only show a chip when something needs attention

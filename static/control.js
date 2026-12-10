@@ -167,13 +167,13 @@ makeSlide($("slideStop"), stopSession);
 
 $("chirpBtn").onclick = () => {
   playChirp("extra", () => send({ type: "chirp", label: "extra", server_ms: clock.serverNow() }));
-  show("♪ Chirp", "info", 1500);
+  show("Chirp sent", "info", 1500);
 };
 
 // Marker: tap = instant marker, hold = marker with a label.
 function addMarker(label) {
   send({ type: "marker", label, server_ms: clock.serverNow() });
-  show(label ? `⚑ ${label}` : "⚑ Marker added", "info", 1800);
+  show(label ? `Marker: ${label}` : "Marker added", "info", 1800);
 }
 {
   const b = $("markBtn");
@@ -228,7 +228,7 @@ function makeRow(d) {
         <div class="devname"><b class="title"></b><small class="who"></small></div>
         <div class="devmeter"><div class="meter"><div></div></div></div>
         <div class="devflags"></div>
-        <span class="chev">›</span>
+        <svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
       </div>
       <div class="devpanel" hidden>
         <input class="lbl" placeholder="Device name (e.g. spk1, alice)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="24">
@@ -295,7 +295,7 @@ function flagsFor(d, s) {
     if (d.hidden) f.push(["background", "bad"]);
     if (d.armed && d.ctx !== "running") f.push([`audio ${d.ctx}`, "bad"]);
     if (d.armed && d.quiet) f.push(["quiet", "warn"]);
-    if (d.rot_on) f.push(d.rot_ok ? ["✓ turned", "ok"] : ["not turned", "warn"]);
+    if (d.rot_on) f.push(d.rot_ok ? ["turned", "ok"] : ["not turned", "warn"]);
     if (state.build && d.build !== state.build && d.kind !== "loopback") f.push(["old page", "bad"]);
     if (d.kind === "loopback") f.push(["laptop loopback", ""]);
     if (d.ai_speaking) f.push(["AI speaking", "ok"]);
@@ -377,7 +377,7 @@ function render() {
   const issues = s ? [] : preflight();
   if (recording) {
     const now = clock.serverNow() ?? state.server_ms;
-    hero.textContent = `● ${fmt((now - s.started_at) / 1000)}`; hero.className = "rec";
+    hero.textContent = `${fmt((now - s.started_at) / 1000)}`; hero.className = "rec";
     sub.textContent = `${s.members.length} ${s.members.length === 1 ? "device" : "devices"}`;
   } else if (stopping) {
     hero.textContent = "Saving…"; hero.className = "";

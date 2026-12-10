@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 import soxr
-from scipy.signal import fftconvolve, hilbert
+from scipy.signal import butter, fftconvolve, hilbert, sosfilt
 
 from tools.combine import combine
 from tools.common import chirp, load_session
@@ -53,15 +53,19 @@ def find_chirp(path: Path, sr: int, start_s: float, end_s: float,
     return a + i, float(score[i])
 
 
-def gcc_phat_lag(a: np.ndarray, b: np.ndarray, max_lag: int) -> tuple[int, float]:
-    """Delay of b relative to a in samples (positive: b is later), and peak sharpness."""
+def xcorr_lag(a: np.ndarray, b: np.ndarray, sr: int, max_lag: int) -> tuple[int, float]:
+    """Delay of b relative to a in samples (positive: b is later), and the normalised peak (0..1).
+
+    Speech band only (150-4000 Hz) and plain cross-correlation. GCC-PHAT was tried first, but it weights every
+    frequency equally, so a trace of shared noise at one instant (the AI channel and the mic sit on one
+    audio device) beat the real, much quieter, speech echo and reported a delay of exactly 0."""
+    sos = butter(4, [150, 4000], "bandpass", fs=sr, output="sos")
+    a, b = sosfilt(sos, a), sosfilt(sos, b)
     n = 1 << int(np.ceil(np.log2(len(a) + len(b))))
-    A, B = np.fft.rfft(a, n), np.fft.rfft(b, n)
-    R = B * np.conj(A)
-    cc = np.fft.irfft(R / (np.abs(R) + 1e-12), n)
+    cc = np.fft.irfft(np.fft.rfft(b, n) * np.conj(np.fft.rfft(a, n)), n)
     cc = np.concatenate([cc[-max_lag:], cc[: max_lag + 1]])
     i = int(np.argmax(np.abs(cc)))
-    return i - max_lag, float(np.abs(cc[i]) / (np.mean(np.abs(cc)) + 1e-12))
+    return i - max_lag, float(np.abs(cc[i]) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
 
 
 def split_ai_device(src: Path, out_dir: Path, key: str, names: list[str], sr: int,
@@ -85,8 +89,8 @@ def split_ai_device(src: Path, out_dir: Path, key: str, names: list[str], sr: in
             if e < 1e-6:     # -60 dBFS: the AI is silent here
                 break
             x, _ = sf.read(str(src), start=start, stop=start + win, dtype="float64", always_2d=True)
-            lg, sharp = gcc_phat_lag(x[:, ai], x[:, mic], int(0.5 * sr))
-            if sharp > 8:
+            lg, peak = xcorr_lag(x[:, ai], x[:, mic], sr, int(0.5 * sr))
+            if peak > 0.1:      # the mic clearly hears the AI here
                 lags.append(lg)
         if lags:
             lag = int(np.median(lags))
