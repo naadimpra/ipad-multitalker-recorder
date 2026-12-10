@@ -115,6 +115,27 @@ No device settings are shown. The layout adapts to the orientation (4 × 2 in la
 
 Labels are saved per device in `session.json` as an emotion plus an audio frame position.
 
+## Face video (optional)
+
+Each iPad can also film its participant with the front camera, for labelling emotion from the face afterwards.
+
+- Turn on **Face video** on the iPad before tapping **Arm microphone** (or while armed). A mirrored preview shows
+  the framing; it is hidden in the participant view. The admin page shows **cam** on that device, or
+  **camera error**.
+- Put the iPad on a stand facing the participant, 50–80 cm away. iPads with the front camera on the short edge
+  (Lightning models) frame a face best standing upright (portrait). Turn off **Center Stage** in Control Center,
+  or the framing zooms and pans during the session.
+- While recording, the video (about 720p, 30 fps, 2.5 Mbit/s, roughly 1.1 GB per hour) is sent to the laptop in
+  2-second pieces, retried if Wi-Fi drops. The session is saved only once the whole video has arrived; the admin
+  page shows **video N MB** for a device that is behind.
+- It is saved as `<device>.mp4` next to `<device>.wav`. The video also carries the iPad's microphone at low
+  quality, so the sync chirps are in it. `session.json` lists, per device, under `video`: the file, format, size,
+  resolution, where it starts on that iPad's audio (`start_frame`, to within tens of milliseconds) and
+  camera interruptions (`events`).
+- Keep the iPads plugged in: filming for an hour uses a lot of battery and makes them warm.
+
+Face video identifies people. Make sure your consent form and ethics approval cover it before recording.
+
 ## AI agent in the conversation (optional)
 
 A voice AI can take part in the conversation as one more participant. Pick how it joins under **AI agent** on
