@@ -100,7 +100,10 @@ const newId = () => crypto.getRandomValues  // 16 hex digits: ids must stay uniq
 const segById = (id) => segs.find((s) => s.id === id);
 const trackOf = (dev) => tracks.find((x) => x.device === dev);
 const newSeg = (device, start, end, emotion = tappedEmotion(device, start, end)) =>
-  ({ id: newId(), device, start, end, emotion, text: "", kana: "", pitch: "", romaji: "", flag: "", reviewed: false });
+  ({ id: newId(), device, start, end, emotion, text: "", kana: "", pitch: "", romaji: "", flag: "", reviewed: false,
+     valence: null, arousal: null, dominance: null });
+const AFFECT = ["valence", "arousal", "dominance"];   // 1-9 each, null until rated
+const rating = (v) => (Number.isInteger(+v) && +v >= 1 && +v <= 9 && v !== "" && v != null ? +v : null);
 
 // ---- emotion ----
 // Every segment has one. It starts as what the speaker had tapped during most of the segment while
@@ -189,7 +192,8 @@ async function openSession() {
     id: s.id || newId(), device: s.device, start: +s.start, end: +s.end,
     emotion: s.emotion || tappedEmotion(s.device, +s.start, +s.end),  // transcripts from before emotions were editable
     text: s.text || "", kana: s.kana || "", pitch: s.pitch || "", romaji: s.romaji || "",
-    flag: s.flag || "", reviewed: !!s.reviewed }));
+    flag: s.flag || "", reviewed: !!s.reviewed,
+    valence: rating(s.valence), arousal: rating(s.arousal), dominance: rating(s.dominance) }));
   PILOT = info.pilot || null;
   sortSegs();
   rev = info.transcript.rev;
@@ -210,6 +214,7 @@ async function openSession() {
   }
   $("listen").hidden = !info.mix;
   if (PILOT) pilotInit();
+  sideInit();
 
   $("gutter").replaceChildren(...tracks.map((tr) => {
     const b = document.createElement("button");
@@ -489,6 +494,7 @@ function setActive(dev) {
   active = dev;
   for (const b of $("gutter").children) b.classList.toggle("on", b.dataset.device === dev);
   setSource();
+  setFace();
   draw();
 }
 
@@ -503,12 +509,167 @@ function tick() {
     if (!drag && (x > W - 30 || x < 0)) scroller.scrollLeft = t * pps - W * 0.12;
   }
   placePlayhead();
+  syncFace();
   const cur = segs.find((s) => t >= s.start && t < s.end && (listen === "mix" || s.device === active))?.id ?? null;
   if (cur !== nowId) {
     rowOf(nowId)?.classList.remove("now");
     rowOf(nowId = cur)?.classList.add("now");
   }
   requestAnimationFrame(tick);
+}
+
+// ---------------- side panel: face video + affect ----------------
+// The face is the selected speaker's own video (aligned/video.json from tools.align), muted and kept on the
+// playhead: video_time = (t - offset) / rate. The Affect Grid rates the selected segment: one click sets
+// valence (across: unpleasant 1 .. pleasant 9) and arousal (up: sleepy 1 .. aroused 9); dominance is a row of 9.
+const face = $("face");
+let faceDev = null, faceText = null;
+const NS = "http://www.w3.org/2000/svg", CELL = 11;   // 9 cells of 11 units: the grid spans 0..99
+
+function sideInit() {
+  const on = localStorage.getItem("anSide") !== "0";
+  $("sideOn").checked = on;
+  $("sideOn").onchange = () => { localStorage.setItem("anSide", $("sideOn").checked ? "1" : "0"); showSide(); };
+  $("faceCard").hidden = !tracks.some((tr) => tr.video);
+  buildGrid();
+  $("dom").replaceChildren(...Array.from({ length: 9 }, (_, i) => {
+    const b = document.createElement("button");
+    b.textContent = i + 1;
+    b.dataset.v = i + 1;
+    b.tabIndex = -1;
+    b.onclick = () => { const s = segById(sel); if (s) setAffect(s, { dominance: s.dominance === i + 1 ? null : i + 1 }); };
+    return b;
+  }));
+  $("affClear").onclick = () => { const s = segById(sel); if (s) setAffect(s, { valence: null, arousal: null, dominance: null }); };
+  face.addEventListener("error", () => { if (face.getAttribute("src")) faceMsg("This face video could not be played."); });
+  showSide();
+}
+
+function showSide() {
+  $("side").hidden = !!PILOT || !$("sideOn").checked;
+  if ($("side").hidden && !face.paused) face.pause();
+  renderAffect();
+}
+
+function buildGrid() {
+  const g = $("agrid");
+  const el = (tag, attrs, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (text) n.textContent = text;
+    return n;
+  };
+  const kids = [];
+  for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
+    const cell = el("rect", { class: "cell", x: c * CELL, y: r * CELL, width: CELL, height: CELL });
+    cell.append(el("title", {}, `valence ${c + 1}, arousal ${9 - r}`));
+    kids.push(cell);
+  }
+  const mid = 4.5 * CELL;   // through the middle cell: 5 = neutral on both scales
+  kids.push(el("line", { class: "axis", x1: mid, y1: 0, x2: mid, y2: 9 * CELL }),
+            el("line", { class: "axis", x1: 0, y1: mid, x2: 9 * CELL, y2: mid }));
+  // Russell's four quadrants, in the corners
+  for (const [x, y, anchor, en, ja] of [[2, 5, "start", "Tense · Angry", "緊張・怒り"], [97, 5, "end", "Excited · Happy", "興奮・喜び"],
+                                        [2, 92, "start", "Sad · Bored", "悲しみ・退屈"], [97, 92, "end", "Calm · Relaxed", "穏やか・リラックス"]]) {
+    kids.push(el("text", { class: "q", x, y, "text-anchor": anchor }, en), el("text", { class: "q", x, y: y + 4.4, "text-anchor": anchor }, ja));
+  }
+  kids.push(el("text", { x: mid, y: -3, "text-anchor": "middle" }, "aroused 覚醒"),
+            el("text", { x: mid, y: 9 * CELL + 6, "text-anchor": "middle" }, "sleepy 眠気"),
+            el("text", { x: -3, y: mid, "text-anchor": "middle", transform: `rotate(-90 -3 ${mid})` }, "unpleasant 不快"),
+            el("text", { x: 9 * CELL + 5, y: mid, "text-anchor": "middle", transform: `rotate(90 ${9 * CELL + 5} ${mid})` }, "pleasant 快"),
+            el("circle", { class: "dot", r: 3.2, id: "adot", visibility: "hidden" }));
+  g.replaceChildren(...kids);
+  g.addEventListener("pointerdown", (e) => {
+    const s = segById(sel);
+    if (!s || e.button > 0) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(g.getScreenCTM().inverse());
+    if (p.x < 0 || p.y < 0 || p.x >= 9 * CELL || p.y >= 9 * CELL) return;
+    e.preventDefault();
+    setAffect(s, { valence: Math.floor(p.x / CELL) + 1, arousal: 9 - Math.floor(p.y / CELL) });
+  });
+}
+
+function renderAffect() {
+  if ($("side").hidden) return;
+  const s = segById(sel);
+  $("agrid").classList.toggle("off", !s);
+  $("affClear").disabled = !s || AFFECT.every((k) => s[k] == null);
+  $("affWho").textContent = s ? `${trackOf(s.device)?.speaker ?? s.device} · ${fmt(s.start)}` : "";
+  const dot = $("adot");
+  if (s && s.valence != null && s.arousal != null) {
+    dot.setAttribute("cx", (s.valence - 0.5) * CELL);
+    dot.setAttribute("cy", (9.5 - s.arousal) * CELL);
+    dot.setAttribute("visibility", "visible");
+  } else dot.setAttribute("visibility", "hidden");
+  for (const b of $("dom").children) { b.classList.toggle("on", !!s && s.dominance === +b.dataset.v); b.disabled = !s; }
+  $("affVal").textContent = !s ? "Select a segment, then click where it falls on the grid."
+    : s.valence == null ? "Not rated yet: click the grid." : `Valence ${s.valence} · arousal ${s.arousal}` +
+      (s.dominance != null ? ` · dominance ${s.dominance}` : "");
+}
+
+function showAffect(row, s) {
+  const b = row?.querySelector(".an-aff");
+  if (!b) return;
+  const parts = [["V", s.valence], ["A", s.arousal], ["D", s.dominance]].filter(([, v]) => v != null);
+  b.hidden = !parts.length;
+  b.textContent = parts.map(([k, v]) => `${k}${v}`).join(" ");
+}
+
+function setAffect(s, patch) {
+  if (PILOT || !s || Object.entries(patch).every(([k, v]) => s[k] === v)) return;
+  pushUndo();
+  Object.assign(s, patch);
+  showAffect(rowOf(s.id), s);
+  renderAffect();
+  markDirty();
+}
+
+function faceMsg(text) {
+  if (text === faceText) return;
+  faceText = text;
+  $("faceNone").textContent = text;
+  $("faceNone").hidden = !text;
+  face.style.visibility = text ? "hidden" : "";
+}
+
+function setFace() {
+  if (PILOT) return;
+  const tr = trackOf(active), v = tr?.video;
+  $("faceWho").textContent = tr ? tr.speaker : "";
+  if (!v) {
+    faceDev = null;
+    if (face.getAttribute("src")) { face.removeAttribute("src"); face.load(); }
+    faceMsg(tr ? "No face video for this speaker." : "");
+    return;
+  }
+  if (faceDev === active) return;
+  faceDev = active;
+  faceMsg("Loading…");   // the first load of a video can take a few seconds (the server prepares it once)
+  face.src = v.url;
+}
+
+// Called every frame: follow the playhead, at the audio's speed (corrected for the video's clock drift).
+function syncFace() {
+  if (!faceDev || $("side").hidden || $("faceCard").hidden || face.readyState < 1) return;
+  const v = trackOf(faceDev).video;
+  const vt = (t - v.offset) / v.rate;
+  const end = Number.isFinite(face.duration) ? face.duration : v.duration;
+  if (vt < 0 || vt > end) {
+    faceMsg(vt < 0 ? "The video starts later." : "The video has ended.");
+    if (!face.paused) face.pause();
+    return;
+  }
+  faceMsg("");
+  const want = audio.playbackRate / v.rate;
+  if (Math.abs(face.playbackRate - want) > 1e-6) face.playbackRate = want;   // even 100 ppm adds up over an hour
+  if (face.seeking) return;
+  if (!audio.paused && !audio.seeking && pendingSeek == null) {
+    if (face.paused) face.play().catch(() => {});
+    if (Math.abs(face.currentTime - vt) > 0.12) face.currentTime = vt;   // drifted: jump back in step
+  } else {
+    if (!face.paused) face.pause();
+    if (Math.abs(face.currentTime - vt) > 0.03) face.currentTime = vt;   // paused: show the frame at the playhead
+  }
 }
 
 // ---------------- waveform interaction ----------------
@@ -718,6 +879,7 @@ function rowEl(s) {
       <button class="an-rowplay" data-act="play" tabindex="-1" title="Play this segment">▶</button>
       <span class="an-time"></span><span class="an-who"></span><button class="an-flag" data-act="rev" tabindex="-1" hidden></button>
       <select class="an-emo" tabindex="-1" aria-label="Emotion" title="The emotion of this segment (number keys 1–${Math.min(9, EMOTIONS.length)} when it is selected)"></select>
+      <span class="an-aff" hidden title="Valence, arousal and dominance (1–9), set in the Affect panel"></span>
     </div>
     <div class="an-fields"></div>
     <div class="an-acts">
@@ -730,6 +892,7 @@ function rowEl(s) {
   if (tracks.length > 1) row.querySelector(".an-who").textContent = tr.speaker;
   showEmotion(row, s);
   showFlag(row, s);
+  showAffect(row, s);
   for (const f of FIELDS) {
     const label = document.createElement("label");
     label.className = "an-field";
@@ -868,6 +1031,7 @@ function select(id, { reveal = true } = {}) {
       if (a < 0 || b > W) scroller.scrollLeft = s.start * pps - Math.min(120, W * 0.2);
     }
   }
+  renderAffect();
   draw();
 }
 
@@ -945,6 +1109,7 @@ function doUndo() {
 function changed() {  // after any structural edit
   sortSegs();
   renderList();
+  renderAffect();
   draw();
   markDirty();
 }
@@ -961,6 +1126,7 @@ function split(s) {
   pushUndo();
   const whole = s.text;
   const b = newSeg(s.device, +t.toFixed(3), s.end, s.emotion);
+  for (const k of AFFECT) b[k] = s[k];   // both halves keep the rating, like the emotion; change either one after
   b.flag = s.flag;
   s.reviewed = b.reviewed = false;  // the boundaries changed: both halves still have to be reviewed
   s.end = b.start;

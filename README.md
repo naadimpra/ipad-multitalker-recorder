@@ -361,13 +361,31 @@ emotion changes inside a segment, **Split** it there and set the two halves.
 What the participant tapped is never rewritten. It stays in `session.json` (and `aligned/emotions.tsv`) and
 shows as a thin strip along the bottom of the lane, so you can compare it with the labels you set.
 
+### Face video and affect
+
+The panel on the right (switch it with **Face・Affect** in the toolbar) shows two things:
+
+- **Face**: the selected speaker's face video, muted and following the playhead (playing, paused or after a
+  seek). It appears when the session has face video and was aligned with `tools.align`, which writes
+  `aligned/video.json`. The first time a video is opened the page may take a few seconds: the server makes a
+  copy that browsers can seek in quickly (in `aligned/.cache/`, the picture is not re-encoded).
+- **Affect**: rates the selected segment. Click the **Affect Grid** (after Russell's affect grid) once to set
+  **valence** (across: 1 unpleasant … 9 pleasant) and **arousal** (up: 1 sleepy … 9 aroused) together. The four
+  corners are Tense · Angry, Excited · Happy, Sad · Bored and Calm · Relaxed, and the middle (5, 5) is neutral.
+  **Dominance** (1 submissive … 9 dominant) is the row of numbers under it. Click the same number again to
+  remove it, and **Clear** removes all three. A rated segment shows them in its row, e.g. `V7 A3 D5`.
+
+Affect ratings are separate from the emotion label: rate either one, or both. Split gives both halves the
+same ratings; Undo takes back a rating like any other edit.
+
 ### What it saves
 
 Everything is saved as you type, in `aligned/` if the session is aligned and in the session folder otherwise:
 
-- `transcript.tsv`: `speaker, device, start_s, end_s, dur_s, emotion, text, kana, pitch, romaji`. The columns
-  of `utterances.tsv` plus the four lines; `emotion` is the segment's emotion as set on the page. `pitch` has
-  one letter per mora, grouped like the words in `kana`.
+- `transcript.tsv`: `speaker, device, start_s, end_s, dur_s, emotion, text, kana, pitch, romaji, valence,
+  arousal, dominance`. The columns of `utterances.tsv` plus the four lines and the affect ratings; `emotion`
+  is the segment's emotion as set on the page. `pitch` has one letter per mora, grouped like the words in
+  `kana`. A rating nobody set is empty.
 - `transcript.json`: the same segments, which the page loads again next time.
 
 Align a session before you transcribe it. A transcript made on the unaligned tracks stays in the session
