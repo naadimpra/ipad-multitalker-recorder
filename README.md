@@ -251,6 +251,15 @@ the service sent to `recordings/<session>/ai_events.jsonl`.
   `aligned/utterances.tsv` (`speaker, device, start_s, end_s, dur_s, emotion`). Pass your own corrected segments
   with `--rttm yours.rttm`; `--shift 0.5` moves emotion changes 0.5 s earlier; `--min-piece` merges slivers.
 
+- **Face video**: when a session has face video, `align` also finds the start and end chirp in each video's own
+  sound and writes `aligned/video.json`: per device, `aligned_time = offset_s + rate * video_time` (the video's
+  clock drift is corrected like the audio's). Without a chirp in the video it falls back to where the iPad
+  logged the video's start (accurate to tens of milliseconds). Add `--render-video` to also write
+  `aligned/<device>.mp4`: re-encoded at a constant frame rate, starting at aligned t=0, as long as the aligned
+  WAVs and with that device's aligned sound, so any player shows it in sync. Rendering takes a few minutes per
+  hour of video. Needs ffmpeg (`brew install ffmpeg`). Run it later, without aligning the audio again, with
+  `python -m tools.video recordings/<session> --render`.
+
 If the server crashed mid-session, rebuild the WAVs from the raw files with
 `python -m tools.common recordings/<session>`.
 
