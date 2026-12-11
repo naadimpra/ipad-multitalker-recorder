@@ -1,7 +1,7 @@
 """Transcribe a session in the browser: waveform, playback and four lines per speech segment
 (text as written, yomigana, pitch accent, romaji; the readings are drafted by tools.reading and then
 corrected, the pitch is filled in by hand: one of L / H / D per mora of the yomigana), plus one emotion
-label per segment.
+label per segment and the ratings below.
 
     python -m tools.annotate recordings/<session>     (or the recordings folder, to pick a session)
 
@@ -13,14 +13,19 @@ is saved in aligned/, next to draft.rttm and utterances.tsv. Otherwise the raw t
 transcript is saved in the session folder (fine for one device; align first when there are several).
 
 Output, rewritten on every change:
-  transcript.json   segments (device, speaker, start, end, emotion, text, kana, pitch, romaji, valence, arousal,
-                    dominance) - what the page loads again
-  transcript.tsv    speaker, device, start_s, end_s, dur_s, emotion, text, kana, pitch, romaji, valence, arousal,
-                    dominance - the columns of utterances.tsv plus the transcript lines and the affect ratings
+  transcript.json   segments (device, speaker, start, end, emotion, text, kana, pitch, romaji and the ratings)
+                    - what the page loads again
+  transcript.tsv    speaker, device, start_s, end_s, dur_s, emotion, text, kana, pitch, romaji, then the ratings:
+                    valence, arousal, engagement, cognitive_load, certainty, confused, drowsy, dominance, rapport,
+                    politeness - the columns of utterances.tsv plus the transcript lines and the ratings
 
-Affect: valence (1 unpleasant .. 9 pleasant) and arousal (1 sleepy .. 9 aroused) are set with one click on the
-page's Affect Grid, dominance (1 submissive .. 9 dominant) on its own scale. Empty until someone rates the
-segment. With face video (aligned/video.json from tools.align) the page shows the selected speaker's face in
+Ratings, in three panels on the page, each one optional:
+  Affective   valence (1 unpleasant .. 9 pleasant) and arousal (1 sleepy .. 9 aroused), one click on the Affect Grid
+  Cognitive   engagement (1 disengaged .. 9 engaged), cognitive_load (1 effortless .. 9 high mental effort),
+              certainty (1 uncertain .. 9 confident); confused and drowsy are yes/no
+  Social      dominance (1 submissive .. 9 dominant: how the speaker acts toward the others), rapport (1 cold,
+              distant .. 9 warm, connected), politeness (1 blunt, rude .. 9 very polite)
+A scale is empty until someone rates the segment; a yes/no is 1 when marked, else empty. With face video (aligned/video.json from tools.align) the page shows the selected speaker's face in
 sync with the playhead.
 
 Emotion: a segment starts with the emotion the speaker had tapped during most of it (neutral when nothing
@@ -69,7 +74,13 @@ PEAK_HZ = 200          # waveform resolution sent to the page (min/max pairs per
 ROOM_MICS = ("center", "lav")
 MAX_SEGMENTS, MAX_TEXT = 20000, 5000
 SCRIPTS = ("text", "kana", "pitch", "romaji")  # as written (kanji), yomigana, pitch per mora, romaji
-AFFECT = ("valence", "arousal", "dominance")  # 1-9 each, or None when not rated
+# Ratings of a segment, by dimension (the transcript.tsv columns, in this order). Scales are 1-9, None when not
+# rated; flags are True when marked. Affective: valence, arousal. Cognitive: engagement, cognitive_load,
+# certainty, confused, drowsy. Social: dominance (how the speaker acts toward the others), rapport, politeness.
+RATINGS = ("valence", "arousal", "engagement", "cognitive_load", "certainty", "confused", "drowsy",
+           "dominance", "rapport", "politeness")
+FLAGS = ("confused", "drowsy")
+SCALES = tuple(k for k in RATINGS if k not in FLAGS)
 DEFAULT_EMOTION = "neutral"  # an id from static/emotions.js; a segment nobody labelled is this
 _save_lock = threading.Lock()
 
@@ -307,11 +318,15 @@ def load_transcript(base: Path) -> dict:
     try:
         t = json.loads((base / "transcript.json").read_text())
         segs = [{k: g.get(k, "") for k in ("id", "device", "start", "end", "emotion", *SCRIPTS)}
-                | {k: _rating(g.get(k)) for k in AFFECT}
+                | _ratings(g)
                 for g in t.get("segments", [])]
         return {"rev": int(t.get("rev", 0)), "segments": segs}
     except (OSError, ValueError):
         return {"rev": 0, "segments": []}
+
+
+def _ratings(g: dict) -> dict:
+    return {k: g.get(k) is True if k in FLAGS else _rating(g.get(k)) for k in RATINGS}
 
 
 def _rating(v) -> int | None:
@@ -361,7 +376,7 @@ def save_transcript(sdir: Path, meta: dict, body: dict) -> int:
         segs.append({"id": str(r.get("id", ""))[:32], "device": dev, "speaker": speaker_name(meta, dev),
                      "start": round(s, 3), "end": round(e, 3),
                      "emotion": emotion or _emotion_for(emo.get(dev, []), s, e), **scripts,
-                     **{k: _rating(r.get(k)) for k in AFFECT}})
+                     **_ratings(r)})
     segs.sort(key=lambda g: (g["start"], g["device"]))
     with _save_lock:
         rev = load_transcript(base)["rev"]
@@ -371,10 +386,11 @@ def save_transcript(sdir: Path, meta: dict, body: dict) -> int:
         doc = {"version": 1, "session_id": meta.get("session_id", sdir.name), "timeline": tl, "rev": rev,
                "saved_at": datetime.now().isoformat(timespec="seconds"), "segments": segs}
         _write(base / "transcript.json", json.dumps(doc, indent=1, ensure_ascii=False))
-        lines = ["speaker\tdevice\tstart_s\tend_s\tdur_s\temotion\t" + "\t".join((*SCRIPTS, *AFFECT))]
+        lines = ["speaker\tdevice\tstart_s\tend_s\tdur_s\temotion\t" + "\t".join((*SCRIPTS, *RATINGS))]
         for g in segs:
             scripts = "\t".join(" ".join(g[k].split()) for k in SCRIPTS)  # tabs / newlines would break the table
-            affect = "\t".join("" if g[k] is None else str(g[k]) for k in AFFECT)
+            affect = "\t".join(("1" if g[k] else "") if k in FLAGS else ("" if g[k] is None else str(g[k]))
+                               for k in RATINGS)
             lines.append(f"{g['speaker']}\t{g['device']}\t{g['start']:.3f}\t{g['end']:.3f}\t"
                          f"{g['end'] - g['start']:.3f}\t{g['emotion']}\t{scripts}\t{affect}")
         _write(base / "transcript.tsv", "\n".join(lines) + "\n")

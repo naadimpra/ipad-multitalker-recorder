@@ -101,9 +101,35 @@ const segById = (id) => segs.find((s) => s.id === id);
 const trackOf = (dev) => tracks.find((x) => x.device === dev);
 const newSeg = (device, start, end, emotion = tappedEmotion(device, start, end)) =>
   ({ id: newId(), device, start, end, emotion, text: "", kana: "", pitch: "", romaji: "", flag: "", reviewed: false,
-     valence: null, arousal: null, dominance: null });
-const AFFECT = ["valence", "arousal", "dominance"];   // 1-9 each, null until rated
+     ...noRatings() });
+// ---- ratings of a segment, in three dimensions (the side panel; transcript.tsv columns in tools/annotate.py) ----
+// Affective: valence and arousal, set together on the Affect Grid. Cognitive and social: 1-9 scales and yes/no flags.
+// A scale is null until rated, a flag false until marked.
+const RATING_SCALES = [
+  { k: "engagement", dim: "cognitive", en: "Engagement", ja: "関与", lo: "disengaged 無関心", hi: "engaged 熱中", code: "E",
+    tip: "How involved the speaker is in the conversation (includes attention)" },
+  { k: "cognitive_load", dim: "cognitive", en: "Cognitive load", ja: "認知負荷", lo: "effortless 楽", hi: "high effort 高負荷", code: "L",
+    tip: "How much mental effort speaking takes: searching for words, thinking hard, hesitating" },
+  { k: "certainty", dim: "cognitive", en: "Certainty", ja: "確信度", lo: "uncertain 不確か", hi: "confident 確信", code: "C",
+    tip: "How sure the speaker sounds of what they are saying" },
+  { k: "confused", dim: "cognitive", flag: true, en: "Confused", ja: "混乱", tip: "The speaker seems confused or lost" },
+  { k: "drowsy", dim: "cognitive", flag: true, en: "Drowsy", ja: "眠気", tip: "The speaker seems sleepy or tired" },
+  { k: "dominance", dim: "social", en: "Dominance", ja: "支配性", lo: "submissive 従属", hi: "dominant 支配", code: "D",
+    tip: "How the speaker acts toward the others: leading, interrupting, deciding (dominant) or deferring, following (submissive)" },
+  { k: "rapport", dim: "social", en: "Rapport", ja: "親密さ", lo: "cold, distant 疎遠", hi: "warm, connected 親密", code: "R",
+    tip: "How warm and connected the speaker is with the others" },
+  { k: "politeness", dim: "social", en: "Politeness", ja: "丁寧さ", lo: "blunt, rude 無礼", hi: "very polite 丁寧", code: "P",
+    tip: "How polite the speaker is toward the others" },
+];
+const FLAGS = RATING_SCALES.filter((r) => r.flag).map((r) => r.k);
+const RATINGS = ["valence", "arousal", ...RATING_SCALES.map((r) => r.k)];
+const DIMS = { affect: ["valence", "arousal"], cognitive: [], social: [] };
+for (const r of RATING_SCALES) DIMS[r.dim].push(r.k);
 const rating = (v) => (Number.isInteger(+v) && +v >= 1 && +v <= 9 && v !== "" && v != null ? +v : null);
+const isFlag = (k) => FLAGS.includes(k);
+function noRatings() { return Object.fromEntries(RATINGS.map((k) => [k, isFlag(k) ? false : null])); }
+const readRatings = (s) => Object.fromEntries(RATINGS.map((k) => [k, isFlag(k) ? s[k] === true : rating(s[k])]));
+const unrated = (s, keys) => keys.every((k) => (isFlag(k) ? !s[k] : s[k] == null));
 
 // ---- emotion ----
 // Every segment has one. It starts as what the speaker had tapped during most of the segment while
@@ -193,7 +219,7 @@ async function openSession() {
     emotion: s.emotion || tappedEmotion(s.device, +s.start, +s.end),  // transcripts from before emotions were editable
     text: s.text || "", kana: s.kana || "", pitch: s.pitch || "", romaji: s.romaji || "",
     flag: s.flag || "", reviewed: !!s.reviewed,
-    valence: rating(s.valence), arousal: rating(s.arousal), dominance: rating(s.dominance) }));
+    ...readRatings(s) }));
   PILOT = info.pilot || null;
   sortSegs();
   rev = info.transcript.rev;
@@ -518,10 +544,11 @@ function tick() {
   requestAnimationFrame(tick);
 }
 
-// ---------------- side panel: face video + affect ----------------
+// ---------------- side panel: face video + ratings ----------------
 // The face is the selected speaker's own video (aligned/video.json from tools.align), muted and kept on the
 // playhead: video_time = (t - offset) / rate. The Affect Grid rates the selected segment: one click sets
-// valence (across: unpleasant 1 .. pleasant 9) and arousal (up: sleepy 1 .. aroused 9); dominance is a row of 9.
+// valence (across: unpleasant 1 .. pleasant 9) and arousal (up: sleepy 1 .. aroused 9). Under it, the cognitive
+// and social cards hold the RATING_SCALES: rows of 9 numbers and yes/no chips.
 const face = $("face");
 let faceDev = null, faceText = null;
 const NS = "http://www.w3.org/2000/svg", CELL = 11;   // 9 cells of 11 units: the grid spans 0..99
@@ -532,15 +559,10 @@ function sideInit() {
   $("sideOn").onchange = () => { localStorage.setItem("anSide", $("sideOn").checked ? "1" : "0"); showSide(); };
   $("faceCard").hidden = !tracks.some((tr) => tr.video);
   buildGrid();
-  $("dom").replaceChildren(...Array.from({ length: 9 }, (_, i) => {
-    const b = document.createElement("button");
-    b.textContent = i + 1;
-    b.dataset.v = i + 1;
-    b.tabIndex = -1;
-    b.onclick = () => { const s = segById(sel); if (s) setAffect(s, { dominance: s.dominance === i + 1 ? null : i + 1 }); };
-    return b;
-  }));
-  $("affClear").onclick = () => { const s = segById(sel); if (s) setAffect(s, { valence: null, arousal: null, dominance: null }); };
+  buildScales();
+  for (const b of document.querySelectorAll(".an-clear")) {
+    b.onclick = () => { const s = segById(sel); if (s) setAffect(s, Object.fromEntries(DIMS[b.dataset.dim].map((k) => [k, isFlag(k) ? false : null]))); };
+  }
   face.addEventListener("error", () => { if (face.getAttribute("src")) faceMsg("This face video could not be played."); });
   showSide();
 }
@@ -589,11 +611,50 @@ function buildGrid() {
   });
 }
 
+function buildScales() {
+  const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+  for (const box of document.querySelectorAll(".an-scales")) {
+    const kids = [], flags = mk("div", "an-flags");
+    for (const r of RATING_SCALES.filter((r) => r.dim === box.dataset.dim)) {
+      if (r.flag) {
+        const b = mk("button", "", `${r.en} ${r.ja}`);
+        Object.assign(b, { title: r.tip, tabIndex: -1 });
+        b.dataset.k = r.k;
+        b.setAttribute("aria-pressed", "false");
+        b.onclick = () => { const s = segById(sel); if (s) setAffect(s, { [r.k]: !s[r.k] }); };
+        flags.append(b);
+        continue;
+      }
+      const row = mk("div", "an-sc");
+      const h = mk("div", "an-sc-h", r.en + " ");
+      h.title = r.tip;
+      h.append(mk("span", "", r.ja));
+      const sc = mk("div", "an-scale");
+      sc.dataset.k = r.k;
+      sc.setAttribute("role", "group");
+      sc.setAttribute("aria-label", `${r.en} 1 to 9`);
+      sc.append(...Array.from({ length: 9 }, (_, i) => {
+        const b = mk("button", "", String(i + 1));
+        b.dataset.v = i + 1;
+        b.tabIndex = -1;
+        b.onclick = () => { const s = segById(sel); if (s) setAffect(s, { [r.k]: s[r.k] === i + 1 ? null : i + 1 }); };
+        return b;
+      }));
+      const ends = mk("div", "an-sc-ends");
+      ends.append(mk("span", "", `1 ${r.lo}`), mk("span", "", `${r.hi} 9`));
+      row.append(h, sc, ends);
+      kids.push(row);
+    }
+    if (flags.children.length) kids.push(flags);
+    box.replaceChildren(...kids);
+  }
+}
+
 function renderAffect() {
   if ($("side").hidden) return;
   const s = segById(sel);
   $("agrid").classList.toggle("off", !s);
-  $("affClear").disabled = !s || AFFECT.every((k) => s[k] == null);
+  for (const b of document.querySelectorAll(".an-clear")) b.disabled = !s || unrated(s, DIMS[b.dataset.dim]);
   $("affWho").textContent = s ? `${trackOf(s.device)?.speaker ?? s.device} · ${fmt(s.start)}` : "";
   const dot = $("adot");
   if (s && s.valence != null && s.arousal != null) {
@@ -601,18 +662,30 @@ function renderAffect() {
     dot.setAttribute("cy", (9.5 - s.arousal) * CELL);
     dot.setAttribute("visibility", "visible");
   } else dot.setAttribute("visibility", "hidden");
-  for (const b of $("dom").children) { b.classList.toggle("on", !!s && s.dominance === +b.dataset.v); b.disabled = !s; }
+  for (const sc of document.querySelectorAll(".an-scale[data-k]")) {
+    for (const b of sc.children) { b.classList.toggle("on", !!s && s[sc.dataset.k] === +b.dataset.v); b.disabled = !s; }
+  }
+  for (const b of document.querySelectorAll(".an-flags button")) {
+    const on = !!s && s[b.dataset.k] === true;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    b.disabled = !s;
+  }
   $("affVal").textContent = !s ? "Select a segment, then click where it falls on the grid."
-    : s.valence == null ? "Not rated yet: click the grid." : `Valence ${s.valence} · arousal ${s.arousal}` +
-      (s.dominance != null ? ` · dominance ${s.dominance}` : "");
+    : s.valence == null ? "Not rated yet: click the grid." : `Valence ${s.valence} · arousal ${s.arousal}`;
 }
 
 function showAffect(row, s) {
   const b = row?.querySelector(".an-aff");
   if (!b) return;
-  const parts = [["V", s.valence], ["A", s.arousal], ["D", s.dominance]].filter(([, v]) => v != null);
-  b.hidden = !parts.length;
-  b.textContent = parts.map(([k, v]) => `${k}${v}`).join(" ");
+  // e.g. "V7 A3 · E6 L4 confused · D5 R6": affective · cognitive · social, only what is rated
+  const groups = Object.values(DIMS).map((keys) => keys.map((k) => {
+    if (isFlag(k)) return s[k] ? k : "";
+    const code = k === "valence" ? "V" : k === "arousal" ? "A" : RATING_SCALES.find((r) => r.k === k).code;
+    return s[k] == null ? "" : `${code}${s[k]}`;
+  }).filter(Boolean).join(" ")).filter(Boolean);
+  b.hidden = !groups.length;
+  b.textContent = groups.join(" · ");
 }
 
 function setAffect(s, patch) {
@@ -879,7 +952,7 @@ function rowEl(s) {
       <button class="an-rowplay" data-act="play" tabindex="-1" title="Play this segment">▶</button>
       <span class="an-time"></span><span class="an-who"></span><button class="an-flag" data-act="rev" tabindex="-1" hidden></button>
       <select class="an-emo" tabindex="-1" aria-label="Emotion" title="The emotion of this segment (number keys 1–${Math.min(9, EMOTIONS.length)} when it is selected)"></select>
-      <span class="an-aff" hidden title="Valence, arousal and dominance (1–9), set in the Affect panel"></span>
+      <span class="an-aff" hidden title="Ratings set in the side panel (1–9). Affective: V valence, A arousal · Cognitive: E engagement, L cognitive load, C certainty · Social: D dominance, R rapport, P politeness"></span>
     </div>
     <div class="an-fields"></div>
     <div class="an-acts">
@@ -1126,7 +1199,7 @@ function split(s) {
   pushUndo();
   const whole = s.text;
   const b = newSeg(s.device, +t.toFixed(3), s.end, s.emotion);
-  for (const k of AFFECT) b[k] = s[k];   // both halves keep the rating, like the emotion; change either one after
+  for (const k of RATINGS) b[k] = s[k];   // both halves keep the ratings, like the emotion; change either one after
   b.flag = s.flag;
   s.reviewed = b.reviewed = false;  // the boundaries changed: both halves still have to be reviewed
   s.end = b.start;

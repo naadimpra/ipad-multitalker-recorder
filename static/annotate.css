@@ -62,13 +62,21 @@ body.an:has(#editor:not([hidden])) { height: 100vh; height: 100dvh; overflow: hi
 #agrid text.q { fill: var(--fg); font-size: 3.6px; font-weight: 600; opacity: .55; }
 #agrid .dot { fill: var(--accent); stroke: #fff; stroke-width: 1; pointer-events: none; }
 #agrid.off { cursor: default; opacity: .45; }
-.an-dom { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .8rem; color: var(--muted); }
-.an-scale { flex: 1; display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; }
+/* a 1-9 scale: its name, 9 buttons, what the two ends mean; yes/no flags are toggle chips */
+.an-scales { display: flex; flex-direction: column; gap: 10px; }
+.an-sc-h { font-size: .8rem; font-weight: 600; margin-bottom: 3px; }
+.an-sc-h span { color: var(--muted); font-weight: 400; }
+.an-scale { display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; }
 .an-scale button { padding: 4px 0; border-radius: 5px; font-size: .75rem; background: var(--soft); color: var(--fg); }
 .an-scale button.on { background: var(--accent); color: #fff; }
-.an-dom-ends { display: flex; justify-content: space-between; font-size: .7rem; margin: 2px 0 0 5.6em; }
+.an-sc-ends { display: flex; justify-content: space-between; gap: 8px; font-size: .7rem; margin-top: 2px; color: var(--muted); }
+.an-sc-ends span:last-child { text-align: right; }
+.an-flags { display: flex; flex-wrap: wrap; gap: 6px; }
+.an-flags button { padding: 4px 12px; border-radius: 99px; font-size: .8rem; background: var(--soft); color: var(--fg); }
+.an-flags button.on { background: var(--accent); color: #fff; }
+.an-scales button:disabled { opacity: .45; cursor: default; }
 #affVal { margin: 6px 0 0; font-size: .8rem; }
-/* the affect of a segment in its row, once rated */
+/* the ratings of a segment in its row, once rated */
 .an-aff { padding: 1px 8px; font-size: .75rem; border-radius: 9px; background: var(--soft); color: var(--fg);
   font-variant-numeric: tabular-nums; white-space: nowrap; }
 body.pilot #side, body.pilot #sideToggle, body.pilot .an-aff { display: none; }

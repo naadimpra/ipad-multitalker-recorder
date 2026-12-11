@@ -52,7 +52,7 @@
     <label class="an-check"><input type="checkbox" id="loop"> Loop segment</label>
     <span class="grow"></span>
     <label class="an-check" title="Show the yomigana, pitch and romaji lines under each text"><input type="checkbox" id="scripts3"> よみ・Romaji</label>
-    <label class="an-check" id="sideToggle" title="Show the face video and the Affect Grid next to the list"><input type="checkbox" id="sideOn" checked> Face・Affect</label>
+    <label class="an-check" id="sideToggle" title="Show the face video and the affective, cognitive and social ratings next to the list"><input type="checkbox" id="sideOn" checked> Face・Affect</label>
     <button class="ghost small" id="draftBtn" title="Find the speech in each track and mark it as segments">Auto-segment</button>
     <button class="ghost small" id="undoBtn" disabled>Undo</button>
     <div class="seg" title="Zoom (or Ctrl/⌘ + scroll)">
@@ -68,7 +68,8 @@
       <div class="an-filter chips" id="filter" hidden></div>
       <div id="list"></div>
     </div>
-    <!-- face video of the selected speaker + affect rating of the selected segment (not in pilot mode) -->
+    <!-- face video of the selected speaker + affective, cognitive and social ratings of the selected segment
+         (not in pilot mode). The scales and yes/no flags are built by annotate.js (RATING_SCALES). -->
     <aside id="side" hidden>
       <section class="an-card" id="faceCard">
         <div class="an-card-h"><b>Face</b><span id="faceWho" class="muted grow"></span></div>
@@ -77,12 +78,19 @@
       </section>
       <section class="an-card" id="affCard">
         <div class="an-card-h"><b>Affect</b><span id="affWho" class="muted grow"></span>
-          <button class="ghost small" id="affClear" title="Remove this segment's affect ratings">Clear</button></div>
+          <button class="ghost small an-clear" data-dim="affect" title="Remove this segment's valence and arousal">Clear</button></div>
         <svg id="agrid" viewBox="-14 -10 128 124" role="img" aria-label="Affect Grid: valence across, arousal up"></svg>
-        <div class="an-dom"><span title="How much in control the speaker feels">Dominance</span>
-          <div id="dom" class="an-scale" role="group" aria-label="Dominance 1 to 9"></div></div>
-        <div class="an-dom-ends muted"><span>submissive 従属</span><span>dominant 支配</span></div>
         <p id="affVal" class="muted"></p>
+      </section>
+      <section class="an-card" id="cogCard">
+        <div class="an-card-h"><b>Cognitive</b><span class="muted grow">認知</span>
+          <button class="ghost small an-clear" data-dim="cognitive" title="Remove this segment's cognitive ratings">Clear</button></div>
+        <div class="an-scales" data-dim="cognitive"></div>
+      </section>
+      <section class="an-card" id="socCard">
+        <div class="an-card-h"><b>Social</b><span class="muted grow">対人</span>
+          <button class="ghost small an-clear" data-dim="social" title="Remove this segment's social ratings">Clear</button></div>
+        <div class="an-scales" data-dim="social"></div>
       </section>
     </aside>
   </div>
@@ -116,6 +124,7 @@
     <dt><kbd>M</kbd></dt><dd>Merge it with the next one of the same speaker</dd>
     <dt><kbd>1</kbd> … <kbd>8</kbd></dt><dd>Set its emotion: Neutral, Happy, Sad, … in the order of the list in each row</dd>
     <dt>Click the Affect Grid</dt><dd>Set its valence (across) and arousal (up) at once; click again to move it</dd>
+    <dt>Click a number on a scale</dt><dd>Rate the selected segment 1–9; click the same number again to remove it</dd>
     <dt><kbd>Delete</kbd></dt><dd>Delete the selected segment</dd>
     <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd></dt><dd>Undo</dd>
     <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom</dd>
